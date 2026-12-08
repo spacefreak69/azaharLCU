@@ -14,6 +14,7 @@
 #include "core/frontend/emu_window.h"
 
 class QKeyEvent;
+class QTimer;
 class QTouchEvent;
 
 class GRenderWindow;
@@ -217,6 +218,17 @@ private:
     bool first_frame = false;
     bool has_focus = false;
 
+    // RateContinuous global tracking (free cursor, no warp lock)
+    QTimer* rc_poll_timer = nullptr;
+    QPoint rc_last_pos;
+    bool rc_last_pos_valid = false;
+    int rc_warp_cooldown = 0; // ticks to suppress delta after a screen-edge warp
+
 protected:
     void showEvent(QShowEvent* event) override;
+
+private slots:
+    // 200 Hz global timer used by the rate_continuous mouse gyro mode.
+    void PollRateContinuous();
+
 };
