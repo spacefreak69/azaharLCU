@@ -2,19 +2,25 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 #include <QApplication>
+#include <QCursor>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QMessageBox>
 #include <QPainter>
+#include <QScreen>
+#include <QTimer>
 #include <QWindow>
 #include "citra_qt/bootmanager.h"
 #include "citra_qt/citra_qt.h"
 #include "citra_qt/util/util.h"
 #include "common/color.h"
 #include "common/microprofile.h"
+#include "common/param_package.h"
 #include "common/scm_rev.h"
 #include "common/settings.h"
 #include "common/thread.h"
@@ -497,6 +503,15 @@ GRenderWindow::GRenderWindow(QWidget* parent_, EmuThread* emu_thread_, Core::Sys
     setLayout(layout);
 
     this->setMouseTracking(true);
+    
+    // Global mouse polling for the rate_continuous motion mode. The cursor stays free,
+    // so we sample its position at 200 Hz and accumulate the delta.
+    rc_poll_timer = new QTimer(this);
+    rc_poll_timer->setInterval(5);
+    rc_poll_timer->setTimerType(Qt::PreciseTimer);
+    connect(rc_poll_timer, &QTimer::timeout, this, &GRenderWindow::PollRateContinuous);
+    rc_poll_timer->start();
+
     strict_context_required = QGuiApplication::platformName() == QStringLiteral("wayland") ||
                               QGuiApplication::platformName() == QStringLiteral("wayland-egl");
 
@@ -513,6 +528,89 @@ void GRenderWindow::MakeCurrent() {
 void GRenderWindow::DoneCurrent() {
     main_context->DoneCurrent();
 }
+
+void GRenderWindow::PollRateContinuous() {
+    auto* motion_emu = InputCommon::GetMotionEmu();
+    if (!motion_emu) {
+        return;
+    }
+
+    // Only forward mouse input when running, not paused, focused, and the motion source
+    // is the mouse. Re-baseline the cursor position whenever we skip a poll so that
+    // resuming (or returning focus) does not inject a large jump.
+    if (!emu_thread || !emu_thread->IsRunning() || system.frame_limiter.IsFrameAdvancing() ||
+        !isActiveWindow() ||
+        Common::ParamPackage(Settings::values.current_input_profile.motion_device)
+                .Get("engine", "") != "motion_emu" ||
+        motion_emu->GetMode() != InputCommon::MotionEmuMode::RateContinuous) {
+        rc_last_pos_valid = false;
+        return;
+    }
+
+    const QPoint cur = QCursor::pos();
+
+    if (!rc_last_pos_valid) {
+        rc_last_pos = cur;
+        rc_last_pos_valid = true;
+        rc_warp_cooldown = 0;
+        return;
+    }
+
+    if (rc_warp_cooldown > 0) {
+        rc_warp_cooldown--;
+        rc_last_pos = cur;
+        return;
+    }
+
+    // Wrap the cursor at every screen edge so free-cursor gyro aiming never gets stuck.
+    // A screen-edge warp generates a synthetic mouse-move, so the delta is skipped for
+    // the warp tick plus a few recovery ticks.
+    QScreen* screen = windowHandle() ? windowHandle()->screen() : QGuiApplication::primaryScreen();
+    if (screen) {
+        constexpr int margin = 10;
+        constexpr int warp_inset = 50;
+        const QRect geom = screen->geometry();
+        QPoint warped = cur;
+        bool need_warp = false;
+
+        if (cur.x() >= geom.right() - margin) {
+            warped.setX(geom.left() + warp_inset);
+            need_warp = true;
+        } else if (cur.x() <= geom.left() + margin) {
+            warped.setX(geom.right() - warp_inset);
+            need_warp = true;
+        }
+        if (cur.y() >= geom.bottom() - margin) {
+            warped.setY(geom.top() + warp_inset);
+            need_warp = true;
+        } else if (cur.y() <= geom.top() + margin) {
+            warped.setY(geom.bottom() - warp_inset);
+            need_warp = true;
+        }
+
+        if (need_warp) {
+            QCursor::setPos(warped);
+            rc_warp_cooldown = 3; // warp tick + 2 recovery ticks (15 ms)
+            rc_last_pos = warped;
+            return;
+        }
+    }
+
+    float dx = static_cast<float>(cur.x() - rc_last_pos.x());
+    float dy = static_cast<float>(cur.y() - rc_last_pos.y());
+
+    // Per-tick cap to guard against driver-level cursor correction spikes.
+    constexpr float max_delta_per_tick = 50.0f;
+    dx = std::clamp(dx, -max_delta_per_tick, max_delta_per_tick);
+    dy = std::clamp(dy, -max_delta_per_tick, max_delta_per_tick);
+
+    if (dx != 0.0f || dy != 0.0f) {
+        motion_emu->AddDelta(dx, dy);
+    }
+
+    rc_last_pos = cur;
+}
+
 
 void GRenderWindow::PollEvents() {
     if (!first_frame) {
@@ -679,6 +777,7 @@ void GRenderWindow::focusOutEvent(QFocusEvent* event) {
     if (auto* keyboard = InputCommon::GetKeyboard(); keyboard) {
         keyboard->ReleaseAllKeys();
     }
+    rc_last_pos_valid = false;
     has_focus = false;
 }
 
