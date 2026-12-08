@@ -82,6 +82,12 @@ constexpr std::array<std::pair<const char*, const char*>, 3> MotionProviders = {
     {"sdl", "SDL"},
 }};
 
+constexpr std::array<std::pair<const char*, const char*>, 2> MotionEmuModes = {{
+    {"absolute",
+     QT_TRANSLATE_NOOP("ConfigureMotionTouch", "Right Click (Tilt) / Middle Click (Look)")},
+    {"rate_continuous", QT_TRANSLATE_NOOP("ConfigureMotionTouch", "Always On (Gyro)")},
+}};
+
 constexpr std::array<std::pair<const char*, const char*>, 2> TouchProviders = {{
     {"emu_window", QT_TRANSLATE_NOOP("ConfigureMotionTouch", "Emulator Window")},
     {"cemuhookudp", "CemuhookUDP"},
@@ -93,6 +99,9 @@ ConfigureMotionTouch::ConfigureMotionTouch(QWidget* parent)
     ui->setupUi(this);
     for (const auto& [provider, name] : MotionProviders) {
         ui->motion_provider->addItem(tr(name), QString::fromUtf8(provider));
+    }
+    for (const auto& [mode_id, mode_name] : MotionEmuModes) {
+        ui->motion_mode->addItem(tr(mode_name), QString::fromUtf8(mode_id));
     }
     for (const auto& [provider, name] : TouchProviders) {
         ui->touch_provider->addItem(tr(name), QString::fromUtf8(provider));
@@ -146,7 +155,10 @@ void ConfigureMotionTouch::SetConfiguration() {
     }
     ui->touch_from_button_map->setCurrentIndex(
         Settings::values.current_input_profile.touch_from_button_map_index);
-    ui->motion_sensitivity->setValue(motion_param.Get("sensitivity", 0.01f));
+    ui->motion_sensitivity->setValue(motion_param.Get("sensitivity", 0.075f));
+    ui->motion_mode->setCurrentIndex(
+        ui->motion_mode->findData(QString::fromStdString(motion_param.Get("mode", "absolute"))));
+
 
     guid = motion_param.Get("guid", "0");
     port = motion_param.Get("port", 0);
@@ -169,9 +181,13 @@ void ConfigureMotionTouch::UpdateUiDisplay() {
     if (motion_engine == "motion_emu") {
         ui->motion_sensitivity_label->setVisible(true);
         ui->motion_sensitivity->setVisible(true);
+        ui->motion_mode_label->setVisible(true);
+        ui->motion_mode->setVisible(true);
     } else {
         ui->motion_sensitivity_label->setVisible(false);
         ui->motion_sensitivity->setVisible(false);
+        ui->motion_mode_label->setVisible(false);
+        ui->motion_mode->setVisible(false);
     }
 
     if (motion_engine == "sdl") {
@@ -392,6 +408,7 @@ void ConfigureMotionTouch::ApplyConfiguration() {
     motion_param.Set("engine", motion_engine);
     if (motion_engine == "motion_emu") {
         motion_param.Set("sensitivity", static_cast<float>(ui->motion_sensitivity->value()));
+        motion_param.Set("mode", ui->motion_mode->currentData().toString().toStdString());
     } else if (motion_engine == "sdl") {
         motion_param.Set("guid", guid);
         motion_param.Set("port", port);
