@@ -31,6 +31,21 @@
         </item>
        </layout>
       </item>
+       <item>
+       <layout class="QHBoxLayout">
+        <item>
+         <widget class="QLabel" name="motion_mode_label">
+          <property name="text">
+           <string>Mode:</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="motion_mode"/>
+        </item>
+       </layout>
+      </item>
+
       <item>
        <layout class="QHBoxLayout">
         <item>
