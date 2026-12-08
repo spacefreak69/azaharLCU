@@ -418,12 +418,17 @@ void QtConfig::ReadControlValues() {
             if (profile.analogs[i].empty())
                 profile.analogs[i] = default_param;
         }
-        profile.motion_device =
+            profile.motion_device =
             ReadSetting(Settings::QKeys::motion_device,
-                        QStringLiteral(
-                            "engine:motion_emu,update_period:100,sensitivity:0.01,tilt_clamp:90.0"))
+                        QStringLiteral("engine:motion_emu,update_period:20,sensitivity:0.075,"
+                                       "tilt_clamp:90.0,tilt_max_angle:90.0,mode:rate_continuous,"
+                                       "default_tilt:90,invert_pitch:true,invert_yaw:false,"
+                                       "clamp_pitch_180:true,auto_tilt_y:true,"
+                                       "auto_tilt_y_invert:false,auto_tilt_y_max_angle:180,"
+                                       "auto_tilt_y_prevent_flip:true"))
                 .toString()
                 .toStdString();
+
         profile.touch_device =
             ReadSetting(Settings::QKeys::touch_device, QStringLiteral("engine:emu_window"))
                 .toString()
@@ -1044,9 +1049,13 @@ void QtConfig::SaveControlValues() {
                          QString::fromStdString(profile.analogs[i]),
                          QString::fromStdString(default_param));
         }
-        WriteSetting(
+            WriteSetting(
             Settings::QKeys::motion_device, QString::fromStdString(profile.motion_device),
-            QStringLiteral("engine:motion_emu,update_period:100,sensitivity:0.01,tilt_clamp:90.0"));
+            QStringLiteral("engine:motion_emu,update_period:20,sensitivity:0.075,tilt_clamp:90.0,"
+                           "tilt_max_angle:90.0,mode:rate_continuous,default_tilt:90,"
+                           "invert_pitch:true,invert_yaw:false,clamp_pitch_180:true,"
+                           "auto_tilt_y:true,auto_tilt_y_invert:false,auto_tilt_y_max_angle:180,"
+                           "auto_tilt_y_prevent_flip:true"));
         WriteSetting(Settings::QKeys::touch_device, QString::fromStdString(profile.touch_device),
                      QStringLiteral("engine:emu_window"));
         WriteSetting(Settings::QKeys::use_touchpad, profile.use_touchpad, false);
